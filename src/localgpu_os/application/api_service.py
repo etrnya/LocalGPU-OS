@@ -33,6 +33,16 @@ SAFE_VALUE_FLAGS = frozenset(
         "--dpi",
         "--review-dpi",
         "--max-review-image-mib",
+        "--backend",
+        "--model",
+        "--temperature",
+        "--max-tokens",
+        "--keep-alive",
+        "--codec",
+        "--preset",
+        "--cq",
+        "--language",
+        "--model-size",
     }
 )
 SAFE_BOOL_FLAGS = frozenset(
@@ -40,6 +50,7 @@ SAFE_BOOL_FLAGS = frozenset(
         "--split-paragraphs",
         "--export-review-images",
         "--strict-backend",
+        "--format-json",
     }
 )
 

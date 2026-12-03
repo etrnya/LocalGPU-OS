@@ -1,0 +1,1 @@
+# Zero external dependencies — pure Python 3.10+ standard library.
