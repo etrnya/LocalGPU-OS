@@ -1,5 +1,6 @@
 """LocalGPU-OS: Local Compute Resource Arbitration Layer."""
 
+from localgpu_os.application.api_service import LocalApiConfig, LocalApiService
 from localgpu_os.application.vram_gate import VramGate
 from localgpu_os.application.worker_runtime import WorkerRuntime
 from localgpu_os.domain.enums import (
@@ -21,6 +22,7 @@ from localgpu_os.domain.worker import (
     WorkerRunResult,
 )
 from localgpu_os.infrastructure.worker_registry import WorkerRegistry
+from localgpu_os.presentation.http_api import LocalHttpApiConfig, LocalHttpApiServer
 from localgpu_os.sdk import LocalGpuClient, WorkerContext
 
 __version__ = "0.1.0"

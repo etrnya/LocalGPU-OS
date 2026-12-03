@@ -4,14 +4,17 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from pathlib import Path
 import sys
 from typing import Sequence
 
+from localgpu_os.application.api_service import LocalApiConfig, LocalApiService
 from localgpu_os.application.doctor_service import DoctorService
 from localgpu_os.application.status_service import StatusReport, StatusService
 from localgpu_os.domain.hardware import DoctorReport
 from localgpu_os.domain.worker import WorkerRunResult
+from localgpu_os.presentation.http_api import LocalHttpApiConfig, LocalHttpApiServer
 from localgpu_os.sdk import LocalGpuClient
 
 
@@ -178,6 +181,67 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Override manifest execution timeout in seconds",
     )
+
+    serve_p = sub.add_parser(
+        "serve",
+        help="Start LocalGPU-OS local-only secure HTTP API (127.0.0.1 + Bearer Token)",
+    )
+    serve_p.add_argument(
+        "--host",
+        type=str,
+        default="127.0.0.1",
+        help="Loopback bind host (only 127.0.0.1 or ::1 permitted; default: 127.0.0.1)",
+    )
+    serve_p.add_argument("--port", type=int, default=8765, help="Port to bind (default: 8765)")
+    serve_p.add_argument(
+        "--allowed-root",
+        type=Path,
+        required=True,
+        help="Required allowed root directory for all API input_files",
+    )
+    serve_p.add_argument(
+        "--output-root",
+        type=Path,
+        default=None,
+        help="Controlled root directory for API job outputs (default: <allowed-root>/.lgpu_outputs)",
+    )
+    serve_p.add_argument(
+        "--workers-dir",
+        type=Path,
+        default=None,
+        help="Override workers root directory (default: ./workers)",
+    )
+    serve_p.add_argument(
+        "--state-dir",
+        type=Path,
+        default=None,
+        help="Override state directory containing registry.lock and leases.json",
+    )
+    serve_p.add_argument(
+        "--allowed-workers",
+        type=str,
+        default="",
+        help="Comma-separated worker_id allowlist (empty = all registered workers)",
+    )
+    serve_p.add_argument(
+        "--allow-origin",
+        action="append",
+        default=[],
+        help="Explicitly allowed browser Origin (repeatable; wildcard '*' is forbidden)",
+    )
+    serve_p.add_argument(
+        "--token-env",
+        type=str,
+        default="LOCALGPU_API_TOKEN",
+        help="Environment variable name to read Bearer token from (auto-generated if unset)",
+    )
+    serve_p.add_argument("--device", type=int, default=0, help="Default NVIDIA GPU index (default: 0)")
+    serve_p.add_argument(
+        "--max-body-bytes",
+        type=int,
+        default=1024 * 1024,
+        help="Maximum HTTP JSON body size in bytes (default: 1048576)",
+    )
     return parser
 
 
@@ -232,6 +296,56 @@ def main(argv: Sequence[str] | None = None) -> int:
         else:
             print(format_run_human(result))
         return 0 if result.succeeded else 1
+
+    if args.command == "serve":
+        allowed_workers = frozenset(
+            w.strip() for w in args.allowed_workers.split(",") if w.strip()
+        )
+        output_root = (
+            args.output_root
+            if args.output_root is not None
+            else (args.allowed_root.resolve() / ".lgpu_outputs")
+        )
+        token_from_env = os.environ.get(args.token_env)
+        client = LocalGpuClient(
+            workers_dir=args.workers_dir,
+            state_dir=args.state_dir,
+        )
+        api_service = LocalApiService(
+            client=client,
+            config=LocalApiConfig(
+                allowed_root=args.allowed_root,
+                output_root=output_root,
+                allowed_workers=allowed_workers,
+                default_device_index=args.device,
+            ),
+        )
+        server = LocalHttpApiServer(
+            api_service=api_service,
+            config=LocalHttpApiConfig(
+                host=args.host,
+                port=args.port,
+                bearer_token=token_from_env if token_from_env else None,
+                allowed_origins=tuple(args.allow_origin),
+                max_body_bytes=args.max_body_bytes,
+            ),
+        )
+        token_source = f"env:{args.token_env}" if token_from_env else "ephemeral-random"
+        print(
+            f"[LocalGPU-OS] Secure HTTP API listening on {server.base_url} "
+            f"(auth={token_source}, allowed_root={args.allowed_root.resolve()})",
+            file=sys.stderr,
+        )
+        if not token_from_env:
+            print(
+                f"[LocalGPU-OS] Ephemeral Bearer Token (keep secret): {server.bearer_token}",
+                file=sys.stderr,
+            )
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            server.shutdown()
+        return 0
 
     return 2
 

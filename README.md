@@ -55,7 +55,8 @@ flowchart TD
 - **M1-D（✅ 已完成並實機驗收 — `m1-d-ocr-pdf-v1.0.0`）**：第一個實戰隔離 Worker — [workers/ocr_pdf](workers/ocr_pdf/README.md)（D1 PyMuPDF 原生文字 PDF → D2 RapidOCR 離線 CUDA / CPU 推論與載入前 SHA-256 驗證 → D3 VRAM/OOM、溫控、多頁取消、強制終止保留先前有效輸出與混合批次壓力測試 → D4 全流程整合與 5 輪穩定性驗收，16 tests；已於 Windows 11 + RTX 4060 Laptop 實機驗收）。
 - **M2-A（✅ 已完成並實機驗收 — `m2-a-quality-triage-v1.0.0`）**：本機品質分診與待複核頁原子匯出（[docs/M2-A_QUALITY_TRIAGE_SPEC.md](docs/M2-A_QUALITY_TRIAGE_SPEC.md)，6 tests）。
 - **M2-B（✅ 已完成並實機驗收 — `m2-b-embedding-worker-v1.0.0`）**：第二個實戰隔離 Worker — [workers/text_embedding](workers/text_embedding/README.md)（純 `onnxruntime-gpu` + CUDA 13 + Rust `tokenizers` 零 PyTorch 離線向量化，`BAAI/bge-m3` FP16 1024 維於 RTX 4060 Laptop 實機點亮 `CUDAExecutionProvider`，淨增峰值 VRAM `+2,159 MiB`，16 筆推論 `437 ms` / `36.61 texts/sec`，輸出 `ZeroRAG` 原生相容之 little-endian `Float32` `embeddings.bin` + SHA-256 + Windows 原子目錄交易替換，[docs/M2-B_EMBEDDING_WORKER_SPEC.md](docs/M2-B_EMBEDDING_WORKER_SPEC.md)）。
-- **M2-C ~ M4（後續規劃）**：離線 LLM Worker (Ollama)、本機安全 HTTP API（M2-C）、NVENC 影音與語音 Worker（M3）、MCP Server 與多語系文件發布（M4）。
+- **M2-C（✅ 已完成並驗收 — `m2-c-local-http-api-v1.0.0`）**：本機安全 HTTP API（`lgpu serve`，純 Python 標準庫零外部框架依賴；強制 `127.0.0.1`/`::1` 回環綁定、高熵 Bearer Token、`Host` DNS Rebinding 防護、顯式 `Origin` 白名單、安全參數白名單與非同步 Run/Cancel 7 步驟取消端點，[docs/M2-C_LOCAL_HTTP_API_SPEC.md](docs/M2-C_LOCAL_HTTP_API_SPEC.md)）。
+- **M3 ~ M4（後續規劃）**：離線 LLM Worker (Ollama)、NVENC 影音 (`GPU_ENCODE`) 與離線語音 Worker（M3）、MCP Server 與多語系文件發布（M4）。
 
 ---
 
@@ -90,7 +91,13 @@ $env:PYTHONPATH="src"; python -m localgpu_os.presentation.cli run text_embedding
   --json `
   -- --output-dir .\output --job-id embed_001 --batch-size 16
 
-# 6. 執行全倉測試（M1-A ~ M2-B，共 67 項）
+# 6. 啟動本機安全 HTTP API（M2-C，僅綁定 127.0.0.1 + Bearer Token）
+$env:PYTHONPATH="src"; python -m localgpu_os.presentation.cli serve `
+  --port 8765 `
+  --allowed-root .\inputs `
+  --allowed-workers ocr_pdf,text_embedding
+
+# 7. 執行全倉測試（M1-A ~ M2-C，共 70 項）
 $env:PYTHONPATH="src"; python -m unittest discover -s tests -v
 ```
 
@@ -102,6 +109,7 @@ $env:PYTHONPATH="src"; python -m unittest discover -s tests -v
 - [M1-A 工程設計與測試規格 (docs/M1-A_DESIGN_AND_TEST_SPEC.md)](docs/M1-A_DESIGN_AND_TEST_SPEC.md)
 - [M2-A 本機品質分診規格 (docs/M2-A_QUALITY_TRIAGE_SPEC.md)](docs/M2-A_QUALITY_TRIAGE_SPEC.md)
 - [M2-B 離線文字向量化規格 (docs/M2-B_EMBEDDING_WORKER_SPEC.md)](docs/M2-B_EMBEDDING_WORKER_SPEC.md)
+- [M2-C 本機安全 HTTP API 規格 (docs/M2-C_LOCAL_HTTP_API_SPEC.md)](docs/M2-C_LOCAL_HTTP_API_SPEC.md)
 - [互動式離線使用教學 (docs/USER_GUIDE.html)](docs/USER_GUIDE.html)
 - [專案術語字典 (GLOSSARY.md)](GLOSSARY.md)
 - [第三方套件與模型授權清單 (THIRD_PARTY_NOTICES.md)](THIRD_PARTY_NOTICES.md)

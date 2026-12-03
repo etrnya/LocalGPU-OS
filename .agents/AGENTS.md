@@ -56,5 +56,5 @@ $env:PYTHONPATH="src"
 python -m unittest discover -s tests -v
 ```
 
-- 當前基線（`m2-b-embedding-worker-v1.0.0`）：**67 / 67 PASS**（涵蓋 M1-A ~ M1-D、M2-A、M2-B 與 RTX 4060 實機 CUDA 驗證）。
+- 當前基線（`m2-c-local-http-api-v1.0.0`）：**70 / 70 PASS**（涵蓋 M1-A ~ M1-D、M2-A、M2-B、M2-C 與 RTX 4060 實機 CUDA 驗證）。
 - 嚴禁為求測試通過而停用、跳過或弱化既有的 Fail-Closed / AST 資安 / 回滾斷言。
