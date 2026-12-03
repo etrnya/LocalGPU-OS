@@ -52,8 +52,10 @@ flowchart TD
 - **M1-A（✅ 已完成並實機驗收 — `m1-a-hardware-foundation-v1.0.0`）**：Hardware Foundation（`HardwareProfile` / `HardwareSnapshot`、`PolicyEngine`、`lgpu doctor`，12 tests）。
 - **M1-B（✅ 已完成並實機驗收 — `m1-b-resource-arbitration-v1.0.0`）**：Resource Arbitration（`RegistryLock`、原子 `FileLeaseStore`、`VRAM_pending` 觀測確認、Fencing Token、`LEASE_RECLAIM_BLOCKED`、全有或全無 `VramGate`、四態 `ThermalGuard`、`OllamaEvictionProvider`、`lgpu status`，13 tests）。
 - **M1-C（✅ 已完成並實機驗收 — `m1-c-worker-runtime-v1.0.0`）**：Worker Runtime（`WorkerRegistry`、`Worker Manifest Contract v1.0`、嚴格 `.venv` 解析、`json_file_manifest` 防 Base64／Path Traversal／Symlink 逃逸、`DISK_SPACE_INSUFFICIENT`、7 步驟跨平台取消與 Step 7 Fail-Closed VRAM 重採樣、`lgpu run` ＋ Python SDK，15 tests）。
-- **M1-D（✅ 已完成並實機驗收 — `m1-d-ocr-pdf-v1.0.0`）**：第一個實戰隔離 Worker — [workers/ocr_pdf](workers/ocr_pdf/README.md)（D1 PyMuPDF 原生文字 PDF → D2 RapidOCR 離線 CUDA / CPU 推論與載入前 SHA-256 驗證 → D3 VRAM/OOM、溫控、多頁取消、強制終止保留先前有效輸出與混合批次壓力測試 → D4 全流程整合與 5 輪穩定性驗收，16 tests；全倉累計 **56 / 56** 測試通過，已於 Windows 11 + RTX 4060 Laptop 實機驗收）。
-- **M2 ~ M4（後續規劃）**：離線 LLM & Embedding Worker、本機安全 HTTP API（M2）、NVENC 影音與語音 Worker（M3）、MCP Server 與多語系文件發布（M4）。
+- **M1-D（✅ 已完成並實機驗收 — `m1-d-ocr-pdf-v1.0.0`）**：第一個實戰隔離 Worker — [workers/ocr_pdf](workers/ocr_pdf/README.md)（D1 PyMuPDF 原生文字 PDF → D2 RapidOCR 離線 CUDA / CPU 推論與載入前 SHA-256 驗證 → D3 VRAM/OOM、溫控、多頁取消、強制終止保留先前有效輸出與混合批次壓力測試 → D4 全流程整合與 5 輪穩定性驗收，16 tests；已於 Windows 11 + RTX 4060 Laptop 實機驗收）。
+- **M2-A（✅ 已完成並實機驗收 — `m2-a-quality-triage-v1.0.0`）**：本機品質分診與待複核頁原子匯出（[docs/M2-A_QUALITY_TRIAGE_SPEC.md](docs/M2-A_QUALITY_TRIAGE_SPEC.md)，6 tests）。
+- **M2-B（✅ 已完成並實機驗收 — `m2-b-embedding-worker-v1.0.0`）**：第二個實戰隔離 Worker — [workers/text_embedding](workers/text_embedding/README.md)（純 `onnxruntime-gpu` + CUDA 13 + Rust `tokenizers` 零 PyTorch 離線向量化，`BAAI/bge-m3` FP16 1024 維於 RTX 4060 Laptop 實機點亮 `CUDAExecutionProvider`，淨增峰值 VRAM `+2,159 MiB`，16 筆推論 `437 ms` / `36.61 texts/sec`，輸出 `ZeroRAG` 原生相容之 little-endian `Float32` `embeddings.bin` + SHA-256 + Windows 原子目錄交易替換，[docs/M2-B_EMBEDDING_WORKER_SPEC.md](docs/M2-B_EMBEDDING_WORKER_SPEC.md)）。
+- **M2-C ~ M4（後續規劃）**：離線 LLM Worker (Ollama)、本機安全 HTTP API（M2-C）、NVENC 影音與語音 Worker（M3）、MCP Server 與多語系文件發布（M4）。
 
 ---
 
@@ -80,7 +82,15 @@ $env:PYTHONPATH="src"; python -m localgpu_os.presentation.cli run ocr_pdf `
   --json `
   -- --output-dir .\output --job-id job_001
 
-# 5. 執行全倉測試（M1-A ~ M1-D，共 56 項）
+# 5. 執行隔離離線文字向量化 Worker（M2-B `BAAI/bge-m3` ONNX；安裝步驟見 workers/text_embedding/README.md）
+$env:PYTHONPATH="src"; python -m localgpu_os.presentation.cli run text_embedding `
+  --input-manifest .\inputs\manifest.json `
+  --allowed-root .\inputs `
+  --allow-cpu-fallback `
+  --json `
+  -- --output-dir .\output --job-id embed_001 --batch-size 16
+
+# 6. 執行全倉測試（M1-A ~ M2-B，共 67 項）
 $env:PYTHONPATH="src"; python -m unittest discover -s tests -v
 ```
 
@@ -90,6 +100,9 @@ $env:PYTHONPATH="src"; python -m unittest discover -s tests -v
 
 - [產品需求規格書 (PRD.md — v1.1.2 Frozen)](PRD.md)
 - [M1-A 工程設計與測試規格 (docs/M1-A_DESIGN_AND_TEST_SPEC.md)](docs/M1-A_DESIGN_AND_TEST_SPEC.md)
+- [M2-A 本機品質分診規格 (docs/M2-A_QUALITY_TRIAGE_SPEC.md)](docs/M2-A_QUALITY_TRIAGE_SPEC.md)
+- [M2-B 離線文字向量化規格 (docs/M2-B_EMBEDDING_WORKER_SPEC.md)](docs/M2-B_EMBEDDING_WORKER_SPEC.md)
+- [互動式離線使用教學 (docs/USER_GUIDE.html)](docs/USER_GUIDE.html)
 - [專案術語字典 (GLOSSARY.md)](GLOSSARY.md)
 - [第三方套件與模型授權清單 (THIRD_PARTY_NOTICES.md)](THIRD_PARTY_NOTICES.md)
 
