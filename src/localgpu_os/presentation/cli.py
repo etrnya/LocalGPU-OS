@@ -15,6 +15,7 @@ from localgpu_os.application.status_service import StatusReport, StatusService
 from localgpu_os.domain.hardware import DoctorReport
 from localgpu_os.domain.worker import WorkerRunResult
 from localgpu_os.presentation.http_api import LocalHttpApiConfig, LocalHttpApiServer
+from localgpu_os.presentation.mcp_server import LocalMcpServer
 from localgpu_os.sdk import LocalGpuClient
 
 
@@ -242,6 +243,42 @@ def build_parser() -> argparse.ArgumentParser:
         default=1024 * 1024,
         help="Maximum HTTP JSON body size in bytes (default: 1048576)",
     )
+
+    mcp_p = sub.add_parser(
+        "mcp",
+        help="Start zero-dependency MCP JSON-RPC 2.0 Stdio server (M4-A)",
+    )
+    mcp_p.add_argument(
+        "--allowed-root",
+        type=Path,
+        required=True,
+        help="Required allowed root directory for all MCP input_files",
+    )
+    mcp_p.add_argument(
+        "--output-root",
+        type=Path,
+        default=None,
+        help="Controlled root directory for MCP job outputs (default: <allowed-root>/.lgpu_outputs)",
+    )
+    mcp_p.add_argument(
+        "--workers-dir",
+        type=Path,
+        default=None,
+        help="Override workers root directory (default: ./workers)",
+    )
+    mcp_p.add_argument(
+        "--state-dir",
+        type=Path,
+        default=None,
+        help="Override state directory containing registry.lock and leases.json",
+    )
+    mcp_p.add_argument(
+        "--allowed-workers",
+        type=str,
+        default="",
+        help="Comma-separated worker_id allowlist (empty = all registered workers)",
+    )
+    mcp_p.add_argument("--device", type=int, default=0, help="Default NVIDIA GPU index (default: 0)")
     return parser
 
 
@@ -345,6 +382,31 @@ def main(argv: Sequence[str] | None = None) -> int:
             server.serve_forever()
         except KeyboardInterrupt:
             server.shutdown()
+        return 0
+
+    if args.command == "mcp":
+        allowed_workers = frozenset(
+            w.strip() for w in args.allowed_workers.split(",") if w.strip()
+        )
+        output_root = (
+            args.output_root
+            if args.output_root is not None
+            else (args.allowed_root.resolve() / ".lgpu_outputs")
+        )
+        client = LocalGpuClient(
+            workers_dir=args.workers_dir,
+            state_dir=args.state_dir,
+        )
+        api_service = LocalApiService(
+            client=client,
+            config=LocalApiConfig(
+                allowed_root=args.allowed_root,
+                output_root=output_root,
+                allowed_workers=allowed_workers,
+                default_device_index=args.device,
+            ),
+        )
+        LocalMcpServer(api_service=api_service).serve_stdio()
         return 0
 
     return 2

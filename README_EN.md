@@ -1,101 +1,67 @@
 # ⚡ LocalGPU-OS
 
-> **A Model- and Application-Agnostic Local Compute Resource Arbitration Layer**  
-> Manages GPU resources, workloads, isolated worker environments, and hardware safety so multiple AI applications can reliably share a single local GPU — **zero cloud API fees, no mandatory subscriptions, local-first by default**.
+> **Model- and Application-Agnostic Local Compute Resource Arbitration Layer**  
+> Safely share a single local GPU across multiple AI workloads with isolated `.venv` workers, three-layer `VRAM-Gate` arbitration, thermal protection, and fail-safe execution — **zero cloud API fees, local-first by default**.
 
-🌐 **Languages**: [繁體中文](README.md) | **English**
+🌐 **Languages**: [繁體中文](README.md) | **English** | [简体中文](README_ZH_CN.md) | [日本語](README_JA.md)
 
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB.svg)](https://www.python.org/)
 [![PRD](https://img.shields.io/badge/PRD-v1.1.2_Frozen-brightgreen.svg)](PRD.md)
+[![Release](https://img.shields.io/badge/Milestone-M1~M4_Complete-success.svg)](#milestones--architecture)
 
 ---
 
 ## 🎯 Core Positioning
 
-`LocalGPU-OS` is **not** a monolithic AI mega-suite. It is a lightweight **local compute resource arbitration layer** built for personal workstations and discrete laptop GPUs (from 6GB/8GB RTX 4060 Laptops to 24GB+ cards, with safe CPU fallback).
+`LocalGPU-OS` is a lightweight, zero-heavy-dependency local resource arbitration layer built for workstations and laptop GPUs (verified live on NVIDIA RTX 4060 Laptop 8GB, compatible with 6GB–24GB+ NVIDIA GPUs and `CPU_INT8` fallback).
 
-It focuses strictly on four responsibilities:
-1. **Know what hardware exists** (`HardwareProfile` probing).
-2. **Know how much resource is actually free** (tracking both managed workers and external unmanaged GPU processes).
-3. **Schedule workloads safely** (3-layer `VRAM-Gate`, dynamic execution tiers, thermal pacing, and Fail-Safe admission).
-4. **Launch, monitor, and reclaim isolated workers reliably** (per-worker `.venv`, standardized manifest contract, graceful cancellation, and crash recovery).
-
----
-
-## ✨ Key Architectural Highlights
-
-- **🔒 Three-Layer `VRAM-Gate`**: Combines a *Registry-Locked Atomic Lease* (TTL, heartbeat, PID-reuse guard, fencing token) + *External GPU Monitoring* + *Dynamic Admission Control* (`VRAM_admission = VRAM_free,observed - VRAM_safety - VRAM_pending`, avoiding double-subtraction) with pluggable `EvictionProvider` verification.
-- **🎛️ Hardware Profile, Live Snapshot & Runtime Policy Decoupled**: `HardwareProfile` captures static capabilities, `HardwareSnapshot` enforces freshness TTLs, and `AdmissionControl` gates execution dynamically.
-- **🌡️ Four-State Thermal Pacing (`ThermalGuard`)**: `NORMAL` / `COOLING` / `CRITICAL` / `SENSOR_DEGRADED` state machine with hysteresis to pace cooperative workers (complements—never replaces—native NVIDIA driver and BIOS protections).
-- **🛡️ Fail-Safe Resource Management**: Fails closed on GPU tasks whenever hardware probing, VRAM reads, lease state, or eviction verification fails, while allowing pure `CPU_COMPUTE` workloads to degrade safely.
-- **🧩 Zero-Heavy-Dependency Core + Isolated Workers**: Core OS never installs PyTorch, PaddlePaddle, or TensorFlow. Workers run in isolated `.venv` environments via `Worker Manifest Contract v1.0` with decoupled resource classes (including dedicated `GPU_ENCODE` for NVENC).
+It focuses on four core responsibilities:
+1. **Hardware Fact Discovery** (`HardwareProfile` & fresh monotonic `HardwareSnapshot`).
+2. **Real-Time Resource Visibility** (tracks both managed leases and external unmanaged GPU processes without double-subtracting VRAM).
+3. **Safe Admission & Scheduling** (Three-Layer `VRAM-Gate`, decoupled `GPU_COMPUTE` vs `GPU_ENCODE` NVENC sessions, 4-state `ThermalGuard`, Fail-Closed safety).
+4. **Reliable Isolated Worker Lifecycle** (strict per-worker `.venv`, Worker Manifest Contract v1.0, 7-step cooperative cancellation, secure loopback HTTP API, and zero-dependency MCP Stdio Server).
 
 ---
 
-## 🏗️ Architecture & Phased Roadmap
+## 🏗️ Milestones & Architecture
 
-```mermaid
-flowchart TD
-    Caller["CLI (`lgpu`) / Python SDK / Downstream Apps (COA-parser, ZeroRAG, CodeCut-Studio)"] --> Core
-    subgraph Core["LocalGPU-OS Core (Lightweight Resource Arbitration Layer)"]
-        H["HardwareDetector & ThermalGuard"]
-        G["3-Layer VRAM-Gate (Lock · External Monitor · Admission)"]
-        R["Worker Runtime (Manifest v1.0 · Lifecycle · Cancel)"]
-    end
-    Core --> W1["M1-D: Layered Offline OCR / PDF Worker<br/>(Native PyMuPDF → RapidOCR / Optional Docling)"]
-    Core --> W2["M2: Local LLM & Embedding Worker<br/>(Ollama + bge-m3 + Verified Eviction)"]
-    Core --> W3["M3: NVENC Media & Offline Speech Worker<br/>(Decoupled GPU_ENCODE Resource Class)"]
-```
-
-- **M0 (Frozen — `m0-prd-v1.1.2-frozen`)**: Specification & governance baseline ([PRD.md](PRD.md) `v1.1.2`, [GLOSSARY.md](GLOSSARY.md), [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)).
-- **M1-A (✅ Completed & Verified — `m1-a-hardware-foundation-v1.0.0`)**: Hardware Foundation (`HardwareProfile` / `HardwareSnapshot`, `PolicyEngine`, `lgpu doctor`, 12 tests).
-- **M1-B (✅ Completed & Verified — `m1-b-resource-arbitration-v1.0.0`)**: Resource Arbitration (`RegistryLock`, atomic `FileLeaseStore`, observation-confirmed `VRAM_pending`, fencing tokens, `LEASE_RECLAIM_BLOCKED`, all-or-nothing `VramGate`, 4-state `ThermalGuard`, `OllamaEvictionProvider`, `lgpu status`, 13 tests).
-- **M1-C (✅ Completed & Verified — `m1-c-worker-runtime-v1.0.0`)**: Worker Runtime (`WorkerRegistry`, `Worker Manifest Contract v1.0`, strict isolated `.venv` resolution, `json_file_manifest` Base64/path-traversal/symlink guards, `DISK_SPACE_INSUFFICIENT`, 7-step cross-platform cancellation with Step 7 Fail-Closed VRAM re-probe, `lgpu run` + Python SDK, 15 tests).
-- **M1-D (✅ Completed & Verified — `m1-d-ocr-pdf-v1.0.0`)**: First production isolated worker — [workers/ocr_pdf](workers/ocr_pdf/README.md) (D1 native-text PyMuPDF → D2 offline RapidOCR CUDA/CPU with pre-load SHA-256 verification → D3 VRAM/OOM, thermal, multi-page cancel, forced-kill output preservation & mixed-batch stress tests → D4 end-to-end integration & 5-round stability, 16 tests; **56 / 56** total tests passing on Windows 11 + RTX 4060 Laptop).
-- **M2 – M4 (Planned)**: Local LLM & Embedding Worker + secured localhost HTTP API (M2), NVENC Media & Speech Worker (M3), MCP Server & multi-language docs (M4).
+- **M0 (Frozen)**: [PRD.md](PRD.md) `v1.1.2`, [GLOSSARY.md](GLOSSARY.md), [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+- **M1-A ~ M1-D**: Hardware Foundation (`lgpu doctor`), Three-Layer `VRAM-Gate` (`lgpu status`), Worker Runtime (`lgpu run` + Python SDK), and offline `ocr_pdf` Worker (PyMuPDF + RapidOCR CUDA/CPU).
+- **M2-A ~ M2-C**: Local Quality Triage (`ocr_pdf`), zero-PyTorch ONNX GPU `text_embedding` Worker (`BAAI/bge-m3`, `ZeroRAG`-compatible `Float32` binary output), and loopback-only Secure HTTP API (`lgpu serve`).
+- **M3-A ~ M3-C**:
+  - `local_llm`: Offline loopback-only LLM batch worker (Ollama / OpenAI-compatible, strict SSRF allowlist).
+  - `video_nvenc`: Activates Core OS `GPU_ENCODE` (decoupled from `GPU_COMPUTE`) with FFmpeg NVENC (`h264_nvenc` / `hevc_nvenc` / `av1_nvenc`, verified live on RTX 4060).
+  - `speech_asr`: Offline speech transcription worker (FFmpeg 16kHz mono PCM + `faster-whisper`, 4-track atomic output: JSON/SRT/MD/metadata).
+- **M4-A ~ M4-B**: Zero-dependency JSON-RPC 2.0 MCP Stdio Server (`lgpu mcp`, 6 tools, 0-Byte stdout purity) and multilingual documentation.
 
 ---
 
-## 🚀 Quick Start (M1 Complete)
-
-> **Verified Platform**: Windows 11 + NVIDIA CUDA (single GPU, verified on RTX 4060 Laptop 8GB); Linux as secondary target; gracefully degrades to `CPU_INT8` when GPU is unavailable or VRAM is insufficient. Zero heavy runtime dependencies in Core OS (Python 3.10+ stdlib only).
+## 🚀 Quick Start
 
 ```powershell
-# 1. Clone the repository
 git clone https://github.com/etrnya/LocalGPU-OS.git
 cd LocalGPU-OS
 
-# 2. Run hardware doctor and dynamic policy check (M1-A)
-$env:PYTHONPATH="src"; python -m localgpu_os.presentation.cli doctor --json
+$env:PYTHONPATH="$PWD\src"
 
-# 3. Inspect live VRAM-Gate arbitration state and active leases (M1-B)
-$env:PYTHONPATH="src"; python -m localgpu_os.presentation.cli status --json
+# 1. Inspect hardware & live VRAM-Gate status
+python -m localgpu_os.presentation.cli doctor --json
+python -m localgpu_os.presentation.cli status --json
 
-# 4. Run the isolated offline OCR / PDF worker (M1-C + M1-D; see workers/ocr_pdf/README.md for setup)
-$env:PYTHONPATH="src"; python -m localgpu_os.presentation.cli run ocr_pdf `
-  --input-manifest .\inputs\manifest.json `
-  --allowed-root .\inputs `
-  --allow-cpu-fallback `
-  --json `
-  -- --output-dir .\output --job-id job_001
+# 2. Start local secure HTTP API (127.0.0.1 + Bearer Token)
+python -m localgpu_os.presentation.cli serve --port 8765 --allowed-root .\inputs
 
-# 5. Run the full test suite (M1-A through M1-D, 56 tests)
-$env:PYTHONPATH="src"; python -m unittest discover -s tests -v
+# 3. Start zero-dependency MCP Stdio Server
+python -m localgpu_os.presentation.cli mcp --allowed-root .\inputs
+
+# 4. Run full test suite (M1-A ~ M4-A)
+python -m unittest discover -s tests -v
 ```
-
----
-
-## 📄 Documentation
-
-- [Product Requirements Document (PRD.md — v1.1.2 Frozen)](PRD.md) *(Traditional Chinese)*
-- [M1-A Engineering Design & Test Spec (docs/M1-A_DESIGN_AND_TEST_SPEC.md)](docs/M1-A_DESIGN_AND_TEST_SPEC.md)
-- [Domain Glossary (GLOSSARY.md)](GLOSSARY.md)
-- [Third-Party Notices (THIRD_PARTY_NOTICES.md)](THIRD_PARTY_NOTICES.md)
 
 ---
 
 ## ⚖️ License
 
-Source code is licensed under the [Apache License 2.0](LICENSE). Third-party packages, binaries, and model weights remain subject to their respective licenses (see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)).  
+Licensed under the [Apache License 2.0](LICENSE). Third-party notices are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).  
 Copyright © 2026 **etrnya**.
