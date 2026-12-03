@@ -101,12 +101,18 @@ def check_all_or_nothing(
                 f"VRAM_admission ({vram_admission_mib} MiB)."
             )
 
-    # 3. GPU_ENCODE: interface reserved for M3
+    # 3. GPU_ENCODE: M3 NVENC hardware encode sessions (decoupled from GPU_COMPUTE)
     if req_gpu_encode > 0:
-        if used_gpu_encode + req_gpu_encode > capacity.gpu_encode_sessions:
+        if capacity.gpu_encode_sessions <= 0:
             errors.append(ErrorCode.HARDWARE_UNVERIFIED)
             reasons.append(
-                f"GPU_ENCODE sessions unavailable in M1 "
+                f"GPU_ENCODE (NVENC) is unavailable on {device_id} "
+                f"(max={capacity.gpu_encode_sessions})."
+            )
+        elif used_gpu_encode + req_gpu_encode > capacity.gpu_encode_sessions:
+            errors.append(ErrorCode.VRAM_LOCK_TIMEOUT)
+            reasons.append(
+                f"GPU_ENCODE (NVENC) sessions exhausted on {device_id} "
                 f"(used={used_gpu_encode}, requested={req_gpu_encode}, max={capacity.gpu_encode_sessions})."
             )
 

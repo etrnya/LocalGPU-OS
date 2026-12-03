@@ -131,14 +131,15 @@ class VramGate:
     def _new_lock(self) -> RegistryLock:
         return RegistryLock(self._lock_path, timeout_seconds=self._lock_timeout)
 
-    def _resolve_capacity(self) -> ResourceCapacity:
+    def _resolve_capacity(self, profile: HardwareProfile | None = None) -> ResourceCapacity:
         if self._explicit_capacity is not None:
             return self._explicit_capacity
+        nvenc_sessions = 2 if (profile is not None and profile.nvenc_supported is True) else 0
         return ResourceCapacity(
             cpu_threads_total=get_host_cpu_threads(),
             system_memory_mib_available=get_available_system_memory_mib(),
             gpu_compute_slots=1,
-            gpu_encode_sessions=0,
+            gpu_encode_sessions=nvenc_sessions,
         )
 
     def _is_lease_expired(self, lease: VramLease, now_mono: float, now_utc_iso: str) -> bool:
@@ -395,11 +396,12 @@ class VramGate:
                     )
 
             # 7. All-or-nothing multi-resource compatibility check
+            gpu_capacity = self._resolve_capacity(profile)
             compat = check_all_or_nothing(
                 requests=req_tuple,
                 active_leases=active_leases,
                 vram_admission_mib=vram_admission,
-                capacity=capacity,
+                capacity=gpu_capacity,
                 device_id=profile.device_id,
             )
             if not compat.compatible or extra_errors:
