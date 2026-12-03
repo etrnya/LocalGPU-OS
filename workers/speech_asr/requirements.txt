@@ -1,0 +1,4 @@
+# Optional production ASR runtime (install inside workers/speech_asr/.venv):
+# faster-whisper>=1.1.0
+# nvidia-cublas-cu12
+# nvidia-cudnn-cu12
