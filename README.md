@@ -6,9 +6,10 @@
 🌐 **語言 / Languages**: **繁體中文** | [English](README_EN.md) | [简体中文](README_ZH_CN.md) | [日本語](README_JA.md)
 
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
+[![CI](https://github.com/etrnya/LocalGPU-OS/actions/workflows/ci.yml/badge.svg)](https://github.com/etrnya/LocalGPU-OS/actions/workflows/ci.yml)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB.svg)](https://www.python.org/)
 [![PRD](https://img.shields.io/badge/PRD-v1.1.2_Frozen-brightgreen.svg)](PRD.md)
-[![Release](https://img.shields.io/badge/Milestone-M1~M4_Complete-success.svg)](#%EF%B8%8F-系統架構與分期路線)
+[![Release](https://img.shields.io/badge/Milestone-M1~M5_Complete-success.svg)](#%EF%B8%8F-系統架構與分期路線)
 
 ---
 
@@ -61,43 +62,57 @@ flowchart TD
 - **M4-A ~ M4-B（✅ 已完成並驗收）**：
   - `M4-A`：零依賴 JSON-RPC 2.0 MCP Stdio Server（`lgpu mcp`，6 個工具、Stdio 0-Byte 汙染保證、[docs/M4-A_MCP_SERVER_SPEC.md](docs/M4-A_MCP_SERVER_SPEC.md)）。
   - `M4-B`：四語系文件發布（繁中 / English / 简体中文 / 日本語）。
+- **M5（✅ 已完成並驗收）**：`pyproject.toml` 正式封裝（`pip install -e .` 提供 `lgpu` 指令）、`lgpu install-worker` 隔離環境一鍵建置、GitHub Actions 雙平台 CI（Ubuntu / Windows × Python 3.10 / 3.12）與 `lgpu serve` 內建本機即時監控面板（`/dashboard`）。
 
 ---
 
 ## 🚀 快速開始 (Quick Start)
 
 ```powershell
-# 1. 取得程式碼
+# 1. 取得程式碼並以可編輯模式安裝（零外部依賴，直接啟用 lgpu 指令）
 git clone https://github.com/etrnya/LocalGPU-OS.git
 cd LocalGPU-OS
+pip install -e .
 
 # 2. 硬體健檢與即時資源仲裁狀態
-$env:PYTHONPATH="$PWD\src"
-python -m localgpu_os.presentation.cli doctor --json
-python -m localgpu_os.presentation.cli status --json
+lgpu doctor --json
+lgpu status --json
 
-# 3. 執行隔離離線 Worker（支援 ocr_pdf / text_embedding / local_llm / video_nvenc / speech_asr）
-python -m localgpu_os.presentation.cli run video_nvenc `
+# 3. 一鍵建置隔離 Worker 環境（例如 ocr_pdf / text_embedding / local_llm / video_nvenc / speech_asr）
+lgpu install-worker local_llm
+
+# 4. 執行隔離離線 Worker
+lgpu run video_nvenc `
   --input-manifest .\inputs\videos_manifest.json `
   --allowed-root .\inputs `
   --allow-cpu-fallback `
   --json `
   -- --output-dir .\output\nvenc_01 --codec h264 --preset p4
 
-# 4. 啟動本機安全 HTTP API（僅綁定 127.0.0.1 + Bearer Token）
-python -m localgpu_os.presentation.cli serve `
+# 5. 一鍵開啟本機即時監控面板（自動啟動 127.0.0.1:8765、開啟瀏覽器並自動連線）
+#    Windows 使用者亦可直接雙擊專案根目錄的「啟動監控面板.bat」
+lgpu dashboard
+
+# 6. 或啟動純後端本機安全 HTTP API（僅綁定 127.0.0.1 + Bearer Token）
+lgpu serve `
   --port 8765 `
   --allowed-root .\inputs `
   --allowed-workers ocr_pdf,text_embedding,local_llm,video_nvenc,speech_asr
 
-# 5. 啟動零依賴 MCP Stdio Server（供 IDE / AI Agent 掛載）
-python -m localgpu_os.presentation.cli mcp `
+# 7. 啟動零依賴 MCP Stdio Server（供 IDE / AI Agent 掛載）
+lgpu mcp `
   --allowed-root .\inputs `
   --allowed-workers ocr_pdf,text_embedding,local_llm,video_nvenc,speech_asr
 
-# 6. 執行全倉測試（M1-A ~ M4-A，共 87 項）
+# 8. 執行全倉測試（M1-A ~ M5，共 93 項）
 python -m unittest discover -s tests -v
 ```
+
+### 🖥️ 本機即時監控面板（Web Dashboard）
+
+- **Windows 一鍵雙擊**：直接執行專案根目錄的 [`啟動監控面板.bat`](啟動監控面板.bat)，即自動啟動 `127.0.0.1:8765` 監控服務並開啟瀏覽器自動連線，關閉終端視窗即停止服務。
+- **跨平台命令列**：於任意終端執行 `lgpu dashboard`（或 `lgpu serve --open`）。
+- **安全設計**：純離線零外部 CDN、0 處 `innerHTML`、嚴格 CSP (`connect-src 'self'`)；一次性 Bearer Token 透過本機 `#token=` fragment 傳入後立即從網址列清除，僅保留於瀏覽器 `sessionStorage`。
 
 ---
 

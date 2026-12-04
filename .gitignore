@@ -15,6 +15,7 @@ htmlcov/
 
 # Local runtime state & caches (never commit)
 .localgpu_os/
+.lgpu_outputs/
 workers/*/models/
 *.lock
 *.tmp

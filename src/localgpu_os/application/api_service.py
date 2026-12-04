@@ -361,6 +361,13 @@ class LocalApiService:
                 record.error = f"{type(exc).__name__}: {exc}"
                 record.finished_at = _utc_now_iso()
 
+    def list_runs(self, limit: int = 50) -> dict[str, Any]:
+        capped = max(1, min(int(limit), self._config.max_stored_runs))
+        with self._lock:
+            recent_ids = list(reversed(self._run_order[-capped:]))
+            runs = [self._runs[rid].to_dict() for rid in recent_ids if rid in self._runs]
+        return {"schema_version": "1.0", "runs": runs}
+
     def get_run(self, run_id: str) -> dict[str, Any]:
         with self._lock:
             record = self._runs.get(run_id)

@@ -621,6 +621,14 @@ class WorkerRuntime:
         )
         if input_manifest_file is not None:
             env["LOCALGPU_INPUT_MANIFEST"] = str(input_manifest_file)
+        # Ensure isolated worker .venv can import `localgpu_os.sdk` even when Core OS
+        # is installed via `pip install -e .` without a manual PYTHONPATH env var.
+        core_pkg_parent = str(Path(__file__).resolve().parents[2])
+        existing_pypath = env.get("PYTHONPATH", "")
+        pypath_entries = [p for p in existing_pypath.split(os.pathsep) if p]
+        if core_pkg_parent not in pypath_entries:
+            pypath_entries.append(core_pkg_parent)
+        env["PYTHONPATH"] = os.pathsep.join(pypath_entries)
         if extra_env:
             for k, v in extra_env.items():
                 env[str(k)] = str(v)

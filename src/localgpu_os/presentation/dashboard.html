@@ -1,0 +1,667 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LocalGPU-OS — 本機即時監控面板</title>
+  <style>
+    :root {
+      --bg: #0b1020;
+      --panel: #121933;
+      --panel-alt: #182142;
+      --border: #27335e;
+      --text: #e6ecff;
+      --muted: #93a3c7;
+      --accent: #38bdf8;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --danger: #ef4444;
+      --purple: #a78bfa;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans TC", sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: var(--sans);
+      background: radial-gradient(circle at top right, #16224a 0%, var(--bg) 55%);
+      color: var(--text);
+      min-height: 100vh;
+      line-height: 1.5;
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 18px 24px;
+      border-bottom: 1px solid var(--border);
+      background: rgba(11, 16, 32, 0.85);
+      position: sticky;
+      top: 0;
+      z-index: 10;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .brand h1 {
+      margin: 0;
+      font-size: 1.2rem;
+      letter-spacing: 0.02em;
+    }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: var(--panel-alt);
+      color: var(--muted);
+    }
+    .pill.ok { color: #86efac; border-color: rgba(34, 197, 94, 0.4); background: rgba(34, 197, 94, 0.12); }
+    .pill.warn { color: #fde68a; border-color: rgba(245, 158, 11, 0.45); background: rgba(245, 158, 11, 0.14); }
+    .pill.danger { color: #fca5a5; border-color: rgba(239, 68, 68, 0.45); background: rgba(239, 68, 68, 0.14); }
+    .pill.accent { color: #bae6fd; border-color: rgba(56, 189, 248, 0.45); background: rgba(56, 189, 248, 0.12); }
+    .pill.purple { color: #ddd6fe; border-color: rgba(167, 139, 250, 0.45); background: rgba(167, 139, 250, 0.14); }
+    .auth-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    input[type="password"], select {
+      background: var(--panel);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 7px 11px;
+      font-size: 0.88rem;
+      font-family: var(--mono);
+    }
+    input[type="password"] { width: 240px; }
+    button {
+      background: var(--accent);
+      color: #061325;
+      border: none;
+      border-radius: 8px;
+      padding: 7px 14px;
+      font-weight: 700;
+      font-size: 0.85rem;
+      cursor: pointer;
+    }
+    button.secondary {
+      background: var(--panel-alt);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+    button.danger {
+      background: rgba(239, 68, 68, 0.18);
+      color: #fecaca;
+      border: 1px solid rgba(239, 68, 68, 0.45);
+      padding: 4px 10px;
+      font-size: 0.78rem;
+    }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    main {
+      max-width: 1280px;
+      margin: 0 auto;
+      padding: 22px 24px 48px;
+      display: grid;
+      gap: 18px;
+    }
+    .banner {
+      padding: 12px 16px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--panel);
+      color: var(--muted);
+      font-size: 0.9rem;
+    }
+    .banner.error {
+      border-color: rgba(239, 68, 68, 0.5);
+      background: rgba(239, 68, 68, 0.1);
+      color: #fecaca;
+    }
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+      gap: 16px;
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 18px;
+    }
+    .card h2 {
+      margin: 0 0 12px;
+      font-size: 0.98rem;
+      color: var(--muted);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .metric-big {
+      font-size: 1.7rem;
+      font-weight: 700;
+      font-family: var(--mono);
+      margin-bottom: 6px;
+    }
+    .kv-list {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      gap: 6px 14px;
+      font-size: 0.86rem;
+    }
+    .kv-k { color: var(--muted); }
+    .kv-v { font-family: var(--mono); text-align: right; word-break: break-all; }
+    .bar-wrap {
+      height: 16px;
+      border-radius: 999px;
+      background: #0b1228;
+      border: 1px solid var(--border);
+      overflow: hidden;
+      display: flex;
+      margin: 10px 0 12px;
+    }
+    .seg-used { background: #64748b; }
+    .seg-pending { background: var(--purple); }
+    .seg-safety { background: var(--warn); }
+    .seg-admit { background: var(--ok); }
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px 14px;
+      font-size: 0.78rem;
+      color: var(--muted);
+    }
+    .dot {
+      display: inline-block;
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      margin-right: 5px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.85rem;
+    }
+    th, td {
+      text-align: left;
+      padding: 9px 10px;
+      border-bottom: 1px solid rgba(39, 51, 94, 0.7);
+      vertical-align: middle;
+    }
+    th {
+      color: var(--muted);
+      font-weight: 600;
+      font-size: 0.78rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    td.mono { font-family: var(--mono); font-size: 0.82rem; }
+    .table-scroll { overflow-x: auto; }
+    .empty { color: var(--muted); font-size: 0.86rem; padding: 10px 2px; }
+    footer {
+      text-align: center;
+      color: var(--muted);
+      font-size: 0.78rem;
+      padding-bottom: 24px;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <h1>LocalGPU-OS Monitor</h1>
+      <span id="connPill" class="pill">未連線</span>
+      <span id="updatedAt" class="pill">尚未更新</span>
+    </div>
+    <div class="auth-bar">
+      <input id="tokenInput" type="password" placeholder="貼上 Bearer Token (僅存於 Session)" autocomplete="off" />
+      <select id="intervalSelect" title="輪詢頻率">
+        <option value="2000">每 2 秒</option>
+        <option value="5000">每 5 秒</option>
+        <option value="0">手動更新</option>
+      </select>
+      <button id="connectBtn" type="button">連線</button>
+      <button id="refreshBtn" type="button" class="secondary" disabled>立即更新</button>
+      <button id="disconnectBtn" type="button" class="secondary" disabled>中斷</button>
+    </div>
+  </header>
+
+  <main>
+    <div id="statusBanner" class="banner">
+      請於上方輸入啟動 <code>lgpu serve</code> 時顯示的 Bearer Token（或環境變數 <code>LOCALGPU_API_TOKEN</code>）以連線至本機 127.0.0.1 控制面。Token 僅保留於瀏覽器 Session 記憶體中，關閉分頁即自動清除。
+    </div>
+
+    <section class="grid-3">
+      <article class="card">
+        <h2><span>GPU 硬體與能力</span><span id="tierBadge" class="pill">--</span></h2>
+        <div id="gpuName" class="metric-big">--</div>
+        <div id="gpuMeta" class="kv-list"></div>
+      </article>
+
+      <article class="card">
+        <h2><span>VRAM 動態入場水位</span><span id="admitBadge" class="pill">--</span></h2>
+        <div id="vramSummary" class="metric-big">--</div>
+        <div class="bar-wrap" id="vramBar">
+          <div id="segUsed" class="seg-used" style="width:0%"></div>
+          <div id="segPending" class="seg-pending" style="width:0%"></div>
+          <div id="segSafety" class="seg-safety" style="width:0%"></div>
+          <div id="segAdmit" class="seg-admit" style="width:0%"></div>
+        </div>
+        <div class="legend" id="vramLegend"></div>
+      </article>
+
+      <article class="card">
+        <h2><span>溫控守衛 ThermalGuard</span><span id="thermalBadge" class="pill">--</span></h2>
+        <div id="tempSummary" class="metric-big">--</div>
+        <div id="thermalMeta" class="kv-list"></div>
+      </article>
+    </section>
+
+    <section class="card">
+      <h2><span>活躍 VRAM-Gate 租約 (Active Leases)</span><span id="leaseCount" class="pill">0</span></h2>
+      <div class="table-scroll" id="leasesContainer">
+        <div class="empty">尚無資料</div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2><span>已授權隔離 Workers</span><span id="workerCount" class="pill">0</span></h2>
+      <div class="table-scroll" id="workersContainer">
+        <div class="empty">尚無資料</div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2><span>近期任務紀錄 (Runs)</span><span id="runCount" class="pill">0</span></h2>
+      <div class="table-scroll" id="runsContainer">
+        <div class="empty">尚無資料</div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    LocalGPU-OS · Loopback-Only Control Surface · Zero External CDN · RUNTIME_OFFLINE
+  </footer>
+
+  <script>
+    (function () {
+      "use strict";
+
+      const TOKEN_KEY = "localgpu_os_session_token";
+      const tokenInput = document.getElementById("tokenInput");
+      const intervalSelect = document.getElementById("intervalSelect");
+      const connectBtn = document.getElementById("connectBtn");
+      const refreshBtn = document.getElementById("refreshBtn");
+      const disconnectBtn = document.getElementById("disconnectBtn");
+      const connPill = document.getElementById("connPill");
+      const updatedAt = document.getElementById("updatedAt");
+      const statusBanner = document.getElementById("statusBanner");
+
+      let activeToken = "";
+      let pollTimer = null;
+
+      function clearNode(node) {
+        while (node.firstChild) {
+          node.removeChild(node.firstChild);
+        }
+      }
+
+      function el(tag, className, text) {
+        const node = document.createElement(tag);
+        if (className) node.className = className;
+        if (text !== undefined && text !== null) node.textContent = String(text);
+        return node;
+      }
+
+      function setBanner(msg, isError) {
+        statusBanner.textContent = msg;
+        statusBanner.className = isError ? "banner error" : "banner";
+      }
+
+      function setPill(node, text, tone) {
+        node.textContent = text;
+        node.className = tone ? "pill " + tone : "pill";
+      }
+
+      function renderKV(container, pairs) {
+        clearNode(container);
+        for (const [k, v] of pairs) {
+          container.appendChild(el("div", "kv-k", k));
+          container.appendChild(el("div", "kv-v", v === null || v === undefined ? "N/A" : String(v)));
+        }
+      }
+
+      async function apiFetch(path, options) {
+        const opts = options || {};
+        const headers = Object.assign(
+          { Authorization: "Bearer " + activeToken },
+          opts.headers || {}
+        );
+        const resp = await fetch(path, {
+          method: opts.method || "GET",
+          headers: headers,
+          body: opts.body,
+          credentials: "omit",
+        });
+        const data = await resp.json().catch(function () { return {}; });
+        if (!resp.ok) {
+          const errMsg = (data && data.message) ? data.message : ("HTTP " + resp.status);
+          throw new Error(errMsg);
+        }
+        return data;
+      }
+
+      function renderDoctorAndStatus(doc, st) {
+        const dev = doc.device || {};
+        const snap = doc.snapshot || {};
+        const pol = doc.execution_policy || {};
+        const caps = doc.capabilities || {};
+
+        document.getElementById("gpuName").textContent = dev.name || "CPU-Only";
+        setPill(
+          document.getElementById("tierBadge"),
+          pol.tier || "UNKNOWN",
+          pol.gpu_admission_allowed ? "accent" : "warn"
+        );
+        renderKV(document.getElementById("gpuMeta"), [
+          ["Device ID", dev.device_id || "cpu"],
+          ["Architecture", (dev.architecture || "N/A") + (dev.compute_capability ? " (CC " + dev.compute_capability + ")" : "")],
+          ["Driver", dev.driver_version || "N/A"],
+          ["CUDA / NVENC", (caps.cuda ? "CUDA ON" : "CUDA OFF") + " · " + (caps.nvenc ? "NVENC ON" : "NVENC OFF")],
+          ["Recommended", pol.recommended_backend || "N/A"],
+        ]);
+
+        const total = Number(dev.total_vram_mib || 0);
+        const free = Number(snap.available_vram_mib || 0);
+        const safety = Number(pol.vram_safety_mib || 0);
+        const pending = Number(st.vram_pending_mib || 0);
+        const admit = Number(st.vram_admission_mib !== undefined ? st.vram_admission_mib : (pol.vram_admission_mib || 0));
+        const used = Math.max(0, total - free);
+
+        document.getElementById("vramSummary").textContent =
+          total > 0 ? (admit + " / " + total + " MiB 可入場") : "無 NVIDIA VRAM";
+        setPill(
+          document.getElementById("admitBadge"),
+          pol.gpu_admission_allowed ? "GPU 開放" : "GPU 拒絕",
+          pol.gpu_admission_allowed ? "ok" : "danger"
+        );
+
+        const pct = function (v) {
+          return total > 0 ? Math.max(0, Math.min(100, (v / total) * 100)).toFixed(1) + "%" : "0%";
+        };
+        document.getElementById("segUsed").style.width = pct(used);
+        document.getElementById("segPending").style.width = pct(pending);
+        document.getElementById("segSafety").style.width = pct(safety);
+        document.getElementById("segAdmit").style.width = pct(admit);
+
+        const legend = document.getElementById("vramLegend");
+        clearNode(legend);
+        const items = [
+          ["#64748b", "已用 " + used + " MiB (外部 " + (snap.external_vram_mib ?? "N/A") + ")"],
+          ["#a78bfa", "Pending " + pending + " MiB"],
+          ["#f59e0b", "安全緩衝 " + safety + " MiB"],
+          ["#22c55e", "可入場 " + admit + " MiB"],
+        ];
+        for (const [color, label] of items) {
+          const span = el("span", "");
+          const dot = el("span", "dot");
+          dot.style.background = color;
+          span.appendChild(dot);
+          span.appendChild(document.createTextNode(label));
+          legend.appendChild(span);
+        }
+
+        const tState = pol.thermal_state || "UNKNOWN";
+        const tTone = tState === "NORMAL" ? "ok" : (tState === "CRITICAL" ? "danger" : "warn");
+        setPill(document.getElementById("thermalBadge"), tState, tTone);
+        document.getElementById("tempSummary").textContent =
+          (snap.temperature_c !== null && snap.temperature_c !== undefined)
+            ? (snap.temperature_c + " °C")
+            : "N/A";
+        renderKV(document.getElementById("thermalMeta"), [
+          ["GPU 使用率", snap.utilization_percent !== null && snap.utilization_percent !== undefined ? snap.utilization_percent + "%" : "N/A"],
+          ["Sensor Status", snap.sensor_status || "N/A"],
+          ["Registry Gen", st.registry_generation !== undefined ? "#" + st.registry_generation : "N/A"],
+          ["Error Codes", (pol.error_codes && pol.error_codes.length) ? pol.error_codes.join(", ") : "None"],
+        ]);
+
+        renderLeases(st.active_leases || []);
+      }
+
+      function renderLeases(leases) {
+        const container = document.getElementById("leasesContainer");
+        setPill(document.getElementById("leaseCount"), leases.length + " 筆", leases.length ? "purple" : "");
+        clearNode(container);
+        if (!leases.length) {
+          container.appendChild(el("div", "empty", "目前沒有活躍中的 VRAM-Gate 租約。"));
+          return;
+        }
+        const table = el("table");
+        const thead = el("thead");
+        const hr = el("tr");
+        for (const h of ["Lease ID", "Worker", "State", "Resources", "PID", "Gen"]) {
+          hr.appendChild(el("th", "", h));
+        }
+        thead.appendChild(hr);
+        table.appendChild(thead);
+        const tbody = el("tbody");
+        for (const l of leases) {
+          const tr = el("tr");
+          tr.appendChild(el("td", "mono", l.lease_id || "--"));
+          tr.appendChild(el("td", "mono", l.worker_id || "--"));
+          tr.appendChild(el("td", "", l.state || "--"));
+          const resText = (l.resources || []).map(function (r) {
+            return r.resource_class + ":" + r.amount + (r.unit ? " " + r.unit : "");
+          }).join(", ");
+          tr.appendChild(el("td", "mono", resText || "--"));
+          tr.appendChild(el("td", "mono", l.pid !== null && l.pid !== undefined ? l.pid : "--"));
+          tr.appendChild(el("td", "mono", l.lease_generation !== undefined ? "#" + l.lease_generation : "--"));
+          tbody.appendChild(tr);
+        }
+        table.appendChild(tbody);
+        container.appendChild(table);
+      }
+
+      function renderWorkers(data) {
+        const workers = data.workers || [];
+        const container = document.getElementById("workersContainer");
+        setPill(document.getElementById("workerCount"), workers.length + " 個", "accent");
+        clearNode(container);
+        if (!workers.length) {
+          container.appendChild(el("div", "empty", "沒有可用的已授權 Worker。"));
+          return;
+        }
+        const table = el("table");
+        const thead = el("thead");
+        const hr = el("tr");
+        for (const h of ["Worker ID", "名稱", "資源宣告", "CPU 降級", ".venv 狀態"]) {
+          hr.appendChild(el("th", "", h));
+        }
+        thead.appendChild(hr);
+        table.appendChild(thead);
+        const tbody = el("tbody");
+        for (const w of workers) {
+          const tr = el("tr");
+          tr.appendChild(el("td", "mono", w.worker_id));
+          tr.appendChild(el("td", "", w.name));
+          const resText = (w.resources || []).map(function (r) {
+            return r.resource_class + " (" + r.amount + " " + r.unit + ")";
+          }).join(" + ");
+          tr.appendChild(el("td", "mono", resText));
+          tr.appendChild(el("td", "", w.cpu_fallback_supported ? "支援" : "不支援"));
+          const tdStatus = el("td");
+          tdStatus.appendChild(
+            el("span", w.venv_installed ? "pill ok" : "pill warn", w.venv_installed ? "READY" : "NOT INSTALLED")
+          );
+          tr.appendChild(tdStatus);
+          tbody.appendChild(tr);
+        }
+        table.appendChild(tbody);
+        container.appendChild(table);
+      }
+
+      function renderRuns(data) {
+        const runs = data.runs || [];
+        const container = document.getElementById("runsContainer");
+        setPill(document.getElementById("runCount"), runs.length + " 筆", "");
+        clearNode(container);
+        if (!runs.length) {
+          container.appendChild(el("div", "empty", "目前尚未透過 HTTP API 提交任何任務。"));
+          return;
+        }
+        const table = el("table");
+        const thead = el("thead");
+        const hr = el("tr");
+        for (const h of ["Run ID", "Worker", "狀態", "建立時間", "結束時間", "操作"]) {
+          hr.appendChild(el("th", "", h));
+        }
+        thead.appendChild(hr);
+        table.appendChild(thead);
+        const tbody = el("tbody");
+        for (const r of runs) {
+          const tr = el("tr");
+          tr.appendChild(el("td", "mono", r.run_id));
+          tr.appendChild(el("td", "mono", r.worker_id));
+          const tdSt = el("td");
+          const tone = r.status === "SUCCEEDED" ? "ok" : (r.status === "FAILED" ? "danger" : (r.status === "RUNNING" ? "accent" : "warn"));
+          tdSt.appendChild(el("span", "pill " + tone, r.status));
+          tr.appendChild(tdSt);
+          tr.appendChild(el("td", "mono", r.created_at || "--"));
+          tr.appendChild(el("td", "mono", r.finished_at || "--"));
+          const tdAct = el("td");
+          if (r.status === "QUEUED" || r.status === "RUNNING") {
+            const btn = el("button", "danger", r.cancel_requested ? "取消中..." : "優雅取消");
+            btn.type = "button";
+            btn.disabled = Boolean(r.cancel_requested);
+            btn.addEventListener("click", function () {
+              cancelRun(r.run_id);
+            });
+            tdAct.appendChild(btn);
+          } else {
+            tdAct.appendChild(el("span", "kv-k", "--"));
+          }
+          tr.appendChild(tdAct);
+          tbody.appendChild(tr);
+        }
+        table.appendChild(tbody);
+        container.appendChild(table);
+      }
+
+      async function cancelRun(runId) {
+        try {
+          await apiFetch("/api/v1/runs/" + encodeURIComponent(runId) + "/cancel", { method: "POST" });
+          setBanner("已對任務 " + runId + " 觸發 7 步驟優雅取消協議。", false);
+          await refreshAll();
+        } catch (err) {
+          setBanner("取消任務失敗：" + err.message, true);
+        }
+      }
+
+      async function refreshAll() {
+        if (!activeToken) return;
+        try {
+          const [doc, st, workers, runs] = await Promise.all([
+            apiFetch("/api/v1/doctor"),
+            apiFetch("/api/v1/status"),
+            apiFetch("/api/v1/workers"),
+            apiFetch("/api/v1/runs"),
+          ]);
+          renderDoctorAndStatus(doc, st);
+          renderWorkers(workers);
+          renderRuns(runs);
+          setPill(connPill, "已連線 (127.0.0.1)", "ok");
+          setPill(updatedAt, "更新於 " + new Date().toLocaleTimeString(), "");
+          setBanner("即時監控運作中（全程僅透過本機 127.0.0.1 回環通訊，無外部連線）。", false);
+        } catch (err) {
+          setPill(connPill, "連線錯誤", "danger");
+          setBanner("讀取本機 API 失敗：" + err.message, true);
+        }
+      }
+
+      function restartPolling() {
+        if (pollTimer !== null) {
+          clearInterval(pollTimer);
+          pollTimer = null;
+        }
+        const ms = Number(intervalSelect.value);
+        if (activeToken && ms > 0) {
+          pollTimer = setInterval(refreshAll, ms);
+        }
+      }
+
+      function connectWithToken(token) {
+        const cleaned = (token || "").trim();
+        if (!cleaned) {
+          setBanner("請先輸入有效的 Bearer Token。", true);
+          return;
+        }
+        activeToken = cleaned;
+        try { sessionStorage.setItem(TOKEN_KEY, activeToken); } catch (_) {}
+        refreshBtn.disabled = false;
+        disconnectBtn.disabled = false;
+        refreshAll();
+        restartPolling();
+      }
+
+      function disconnect() {
+        activeToken = "";
+        if (pollTimer !== null) {
+          clearInterval(pollTimer);
+          pollTimer = null;
+        }
+        try { sessionStorage.removeItem(TOKEN_KEY); } catch (_) {}
+        tokenInput.value = "";
+        refreshBtn.disabled = true;
+        disconnectBtn.disabled = true;
+        setPill(connPill, "未連線", "");
+        setBanner("已中斷連線並清除 Session Token。", false);
+      }
+
+      connectBtn.addEventListener("click", function () { connectWithToken(tokenInput.value); });
+      tokenInput.addEventListener("keydown", function (ev) {
+        if (ev.key === "Enter") connectWithToken(tokenInput.value);
+      });
+      refreshBtn.addEventListener("click", refreshAll);
+      disconnectBtn.addEventListener("click", disconnect);
+      intervalSelect.addEventListener("change", restartPolling);
+
+      try {
+        if (window.location.protocol === "file:") {
+          setBanner(
+            "偵測到以本機靜態檔 (file://) 直接開啟，背後尚未啟動監控服務。請直接雙擊專案根目錄的「啟動監控面板.bat」，或在終端執行 lgpu dashboard 即可自動連線。",
+            true
+          );
+          return;
+        }
+        const hashParams = new URLSearchParams((window.location.hash || "").replace(/^#/, ""));
+        const hashToken = (hashParams.get("token") || "").trim();
+        if (hashToken) {
+          try {
+            window.history.replaceState(null, "", window.location.pathname + window.location.search);
+          } catch (_) {}
+          tokenInput.value = hashToken;
+          connectWithToken(hashToken);
+          return;
+        }
+        const saved = sessionStorage.getItem(TOKEN_KEY);
+        if (saved) {
+          tokenInput.value = saved;
+          connectWithToken(saved);
+        }
+      } catch (_) {}
+    })();
+  </script>
+</body>
+</html>

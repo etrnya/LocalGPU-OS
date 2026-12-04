@@ -25,7 +25,7 @@ from localgpu_os.infrastructure.worker_registry import WorkerRegistry
 from localgpu_os.presentation.http_api import LocalHttpApiConfig, LocalHttpApiServer
 from localgpu_os.sdk import LocalGpuClient, WorkerContext
 
-__version__ = "0.1.0"
+__version__ = "1.0.0"
 
 __all__ = [
     "__version__",

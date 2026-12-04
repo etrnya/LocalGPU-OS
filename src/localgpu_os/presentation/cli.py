@@ -7,11 +7,14 @@ import json
 import os
 from pathlib import Path
 import sys
+import threading
 from typing import Sequence
+import webbrowser
 
 from localgpu_os.application.api_service import LocalApiConfig, LocalApiService
 from localgpu_os.application.doctor_service import DoctorService
 from localgpu_os.application.status_service import StatusReport, StatusService
+from localgpu_os.application.worker_installer import WorkerInstallerService
 from localgpu_os.domain.hardware import DoctorReport
 from localgpu_os.domain.worker import WorkerRunResult
 from localgpu_os.presentation.http_api import LocalHttpApiConfig, LocalHttpApiServer
@@ -243,6 +246,40 @@ def build_parser() -> argparse.ArgumentParser:
         default=1024 * 1024,
         help="Maximum HTTP JSON body size in bytes (default: 1048576)",
     )
+    serve_p.add_argument(
+        "--open",
+        action="store_true",
+        dest="open_browser",
+        help="Automatically open the local Web Dashboard in the default browser",
+    )
+
+    dash_p = sub.add_parser(
+        "dashboard",
+        help="Start local secure HTTP API and open the live Web Dashboard in one click",
+    )
+    dash_p.add_argument("--host", type=str, default="127.0.0.1", help="Loopback bind host (default: 127.0.0.1)")
+    dash_p.add_argument("--port", type=int, default=8765, help="Port to bind (default: 8765)")
+    dash_p.add_argument(
+        "--allowed-root",
+        type=Path,
+        default=None,
+        help="Allowed root directory (default: current working directory)",
+    )
+    dash_p.add_argument(
+        "--output-root",
+        type=Path,
+        default=None,
+        help="Controlled root directory for API job outputs",
+    )
+    dash_p.add_argument("--workers-dir", type=Path, default=None, help="Override workers root directory")
+    dash_p.add_argument("--state-dir", type=Path, default=None, help="Override state directory")
+    dash_p.add_argument("--allowed-workers", type=str, default="", help="Comma-separated worker_id allowlist")
+    dash_p.add_argument("--device", type=int, default=0, help="Default NVIDIA GPU index (default: 0)")
+    dash_p.add_argument(
+        "--no-open",
+        action="store_true",
+        help="Start the dashboard server without automatically launching a browser tab",
+    )
 
     mcp_p = sub.add_parser(
         "mcp",
@@ -279,6 +316,45 @@ def build_parser() -> argparse.ArgumentParser:
         help="Comma-separated worker_id allowlist (empty = all registered workers)",
     )
     mcp_p.add_argument("--device", type=int, default=0, help="Default NVIDIA GPU index (default: 0)")
+
+    inst_p = sub.add_parser(
+        "install-worker",
+        help="Create isolated .venv and install dependencies for a registered worker",
+    )
+    inst_p.add_argument(
+        "worker_id",
+        nargs="?",
+        default=None,
+        help="Target worker_id (omit when using --all)",
+    )
+    inst_p.add_argument(
+        "--all",
+        action="store_true",
+        dest="install_all",
+        help="Install all registered workers found under --workers-dir",
+    )
+    inst_p.add_argument(
+        "--workers-dir",
+        type=Path,
+        default=None,
+        help="Override workers root directory (default: ./workers)",
+    )
+    inst_p.add_argument(
+        "--skip-pip",
+        action="store_true",
+        help="Create isolated .venv only without running pip install",
+    )
+    inst_p.add_argument(
+        "--recreate",
+        action="store_true",
+        help="Remove and recreate existing .venv if already present",
+    )
+    inst_p.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Print planned steps without modifying the filesystem",
+    )
+    inst_p.add_argument("--json", action="store_true", dest="as_json", help="Emit JSON output")
     return parser
 
 
@@ -334,16 +410,23 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(format_run_human(result))
         return 0 if result.succeeded else 1
 
-    if args.command == "serve":
+    if args.command in ("serve", "dashboard"):
+        is_dashboard = args.command == "dashboard"
+        allowed_root = (
+            args.allowed_root.resolve()
+            if args.allowed_root is not None
+            else Path.cwd().resolve()
+        )
         allowed_workers = frozenset(
             w.strip() for w in args.allowed_workers.split(",") if w.strip()
         )
         output_root = (
             args.output_root
             if args.output_root is not None
-            else (args.allowed_root.resolve() / ".lgpu_outputs")
+            else (allowed_root / ".lgpu_outputs")
         )
-        token_from_env = os.environ.get(args.token_env)
+        token_env = getattr(args, "token_env", "LOCALGPU_API_TOKEN")
+        token_from_env = os.environ.get(token_env)
         client = LocalGpuClient(
             workers_dir=args.workers_dir,
             state_dir=args.state_dir,
@@ -351,7 +434,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         api_service = LocalApiService(
             client=client,
             config=LocalApiConfig(
-                allowed_root=args.allowed_root,
+                allowed_root=allowed_root,
                 output_root=output_root,
                 allowed_workers=allowed_workers,
                 default_device_index=args.device,
@@ -363,14 +446,18 @@ def main(argv: Sequence[str] | None = None) -> int:
                 host=args.host,
                 port=args.port,
                 bearer_token=token_from_env if token_from_env else None,
-                allowed_origins=tuple(args.allow_origin),
-                max_body_bytes=args.max_body_bytes,
+                allowed_origins=tuple(getattr(args, "allow_origin", ())),
+                max_body_bytes=getattr(args, "max_body_bytes", 1024 * 1024),
             ),
         )
-        token_source = f"env:{args.token_env}" if token_from_env else "ephemeral-random"
+        token_source = f"env:{token_env}" if token_from_env else "ephemeral-random"
         print(
             f"[LocalGPU-OS] Secure HTTP API listening on {server.base_url} "
-            f"(auth={token_source}, allowed_root={args.allowed_root.resolve()})",
+            f"(auth={token_source}, allowed_root={allowed_root})",
+            file=sys.stderr,
+        )
+        print(
+            f"[LocalGPU-OS] Local Web Dashboard: {server.base_url}/dashboard",
             file=sys.stderr,
         )
         if not token_from_env:
@@ -378,6 +465,10 @@ def main(argv: Sequence[str] | None = None) -> int:
                 f"[LocalGPU-OS] Ephemeral Bearer Token (keep secret): {server.bearer_token}",
                 file=sys.stderr,
             )
+        should_open = (not args.no_open) if is_dashboard else bool(args.open_browser)
+        if should_open:
+            launch_url = f"{server.base_url}/dashboard#token={server.bearer_token}"
+            threading.Timer(0.4, lambda: webbrowser.open(launch_url)).start()
         try:
             server.serve_forever()
         except KeyboardInterrupt:
@@ -407,6 +498,37 @@ def main(argv: Sequence[str] | None = None) -> int:
             ),
         )
         LocalMcpServer(api_service=api_service).serve_stdio()
+        return 0
+
+    if args.command == "install-worker":
+        if not args.install_all and not args.worker_id:
+            parser.error("install-worker requires either <worker_id> or --all.")
+        installer = WorkerInstallerService(workers_dir=args.workers_dir)
+        if args.install_all:
+            results = installer.install_all(
+                skip_pip=args.skip_pip,
+                recreate=args.recreate,
+                dry_run=args.dry_run,
+            )
+        else:
+            results = [
+                installer.install_worker(
+                    args.worker_id,
+                    skip_pip=args.skip_pip,
+                    recreate=args.recreate,
+                    dry_run=args.dry_run,
+                )
+            ]
+        if args.as_json:
+            print(json.dumps({"results": [r.to_dict() for r in results]}, indent=2, ensure_ascii=False))
+        else:
+            for r in results:
+                tag = "[DRY-RUN] " if r.dry_run else ""
+                print(f"{tag}Worker '{r.worker_id}' -> {r.venv_python}")
+                for step in r.steps:
+                    print(f"  - {step}")
+                if r.install_model_hint:
+                    print(f"  * Optional model download (INSTALL_PHASE): {r.install_model_hint}")
         return 0
 
     return 2

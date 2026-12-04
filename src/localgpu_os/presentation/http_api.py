@@ -15,6 +15,7 @@ from dataclasses import dataclass
 import hmac
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from importlib import resources
 import json
 import secrets
 import threading
@@ -30,6 +31,27 @@ from localgpu_os.application.api_service import (
 
 ALLOWED_BIND_HOSTS = frozenset({"127.0.0.1", "::1"})
 MIN_TOKEN_LENGTH = 16
+DASHBOARD_CSP = (
+    "default-src 'none'; "
+    "style-src 'unsafe-inline'; "
+    "script-src 'unsafe-inline'; "
+    "connect-src 'self'; "
+    "img-src 'self' data:; "
+    "frame-ancestors 'none'"
+)
+_DASHBOARD_HTML_CACHE: bytes | None = None
+
+
+def load_dashboard_html() -> bytes:
+    """Load packaged single-file local Web Dashboard HTML without external dependencies."""
+    global _DASHBOARD_HTML_CACHE
+    if _DASHBOARD_HTML_CACHE is None:
+        _DASHBOARD_HTML_CACHE = (
+            resources.files("localgpu_os.presentation")
+            .joinpath("dashboard.html")
+            .read_bytes()
+        )
+    return _DASHBOARD_HTML_CACHE
 
 
 @dataclass(frozen=True)
@@ -127,6 +149,18 @@ class _LocalGpuApiHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _send_html(self, status: int, body: bytes) -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Content-Security-Policy", DASHBOARD_CSP)
+        self.end_headers()
+        self.wfile.write(body)
+
     def _check_host_and_origin(self) -> tuple[bool, str | None]:
         host_hdr = self.headers.get("Host", "")
         hostname = _parse_host_header(host_hdr)
@@ -139,6 +173,9 @@ class _LocalGpuApiHandler(BaseHTTPRequestHandler):
 
         origin = self.headers.get("Origin")
         if origin is not None:
+            same_origin = f"http://{host_hdr.strip()}"
+            if origin == same_origin:
+                return True, None
             if origin not in self.server.allowed_origins:
                 self._send_json(
                     HTTPStatus.FORBIDDEN,
@@ -246,6 +283,10 @@ class _LocalGpuApiHandler(BaseHTTPRequestHandler):
             return
 
         path = urlparse(self.path).path.rstrip("/") or "/"
+        if path in ("/", "/dashboard"):
+            self._send_html(HTTPStatus.OK, load_dashboard_html())
+            return
+
         if path == "/health":
             self._send_json(
                 HTTPStatus.OK,
@@ -266,6 +307,9 @@ class _LocalGpuApiHandler(BaseHTTPRequestHandler):
                 return
             if path == "/api/v1/workers":
                 self._send_json(HTTPStatus.OK, self.server.api_service.list_workers(), cors_origin=cors_origin)
+                return
+            if path == "/api/v1/runs":
+                self._send_json(HTTPStatus.OK, self.server.api_service.list_runs(), cors_origin=cors_origin)
                 return
             if path.startswith("/api/v1/runs/"):
                 run_id = path[len("/api/v1/runs/") :]

@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ${{ matrix.os }} / Python ${{ matrix.python-version }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python-version: ["3.10", "3.12"]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install LocalGPU-OS editable package
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e .
+
+      - name: Verify lgpu CLI entrypoint
+        run: |
+          lgpu --help
+          lgpu doctor --json
+
+      - name: Provision stdlib worker venvs via lgpu install-worker
+        run: |
+          lgpu install-worker local_llm --skip-pip --json
+          lgpu install-worker video_nvenc --skip-pip --json
+          lgpu install-worker speech_asr --skip-pip --json
+
+      - name: Run full offline & security regression suite
+        run: |
+          python -m unittest discover -s tests -v

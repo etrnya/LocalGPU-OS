@@ -4,22 +4,54 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "localgpu-os"
-version = "0.1.0"
-description = "A model- and application-agnostic local compute resource arbitration layer."
+version = "1.0.0"
+description = "A model- and application-agnostic local compute resource arbitration layer for GPU workloads, isolated workers, HTTP API, Web Dashboard, and MCP."
 readme = "README.md"
 license = { file = "LICENSE" }
 requires-python = ">=3.10"
 authors = [{ name = "etrnya" }]
+keywords = [
+    "gpu",
+    "vram",
+    "cuda",
+    "nvenc",
+    "local-ai",
+    "mcp",
+    "resource-arbitration",
+    "ocr",
+    "embedding",
+]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: Apache Software License",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: System :: Hardware",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
 dependencies = []
 
 [project.optional-dependencies]
 dev = ["pytest>=8.0"]
+
+[project.urls]
+Homepage = "https://github.com/etrnya/LocalGPU-OS"
+Repository = "https://github.com/etrnya/LocalGPU-OS"
+Issues = "https://github.com/etrnya/LocalGPU-OS/issues"
 
 [project.scripts]
 lgpu = "localgpu_os.presentation.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+localgpu_os = ["presentation/*.html"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

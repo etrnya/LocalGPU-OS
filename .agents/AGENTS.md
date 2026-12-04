@@ -56,5 +56,5 @@ $env:PYTHONPATH="src"
 python -m unittest discover -s tests -v
 ```
 
-- 當前基線（`m4-mcp-and-i18n-v1.0.0`）：**87 / 87 PASS**（涵蓋 M1-A ~ M1-D、M2-A/B/C、M3-A/B/C、M4-A MCP Server 與 RTX 4060 實機 CUDA / NVENC 驗證）。
+- 當前基線（`m5-packaging-ci-dashboard-v1.0.0`）：**93 / 93 PASS**（涵蓋 M1-A ~ M1-D、M2-A/B/C、M3-A/B/C、M4-A MCP Server、M5 開源封裝／CI／本機即時監控面板，以及免 `PYTHONPATH` 之 RTX 4060 實機 CUDA / NVENC 驗證）。
 - 嚴禁為求測試通過而停用、跳過或弱化既有的 Fail-Closed / AST 資安 / 回滾斷言。
